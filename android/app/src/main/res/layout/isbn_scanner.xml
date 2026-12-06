@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scanner_root" android:orientation="vertical"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#111114">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="56dp"
+        android:paddingHorizontal="8dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <Button android:id="@+id/close_scanner" style="@style/ScanAction" android:text="Close"/>
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:gravity="center" android:text="Scan ISBN" android:textColor="#FAF9FC" android:textSize="19sp" android:fontFamily="sans-serif-medium"/>
+        <Button android:id="@+id/torch" style="@style/ScanAction" android:text="Light on" android:enabled="false"/>
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="#0D0D0F">
+        <androidx.camera.view.PreviewView android:id="@+id/camera_preview"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:contentDescription="Book barcode camera"/>
+        <app.sevencodex.reader.ScanGuide android:id="@+id/scan_guide"
+            android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no"/>
+        <Button android:id="@+id/zoom" style="@style/ScanAction" android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="12dp" android:background="@drawable/scan_chip" android:text="1×" android:enabled="false"/>
+    </FrameLayout>
+    <TextView android:id="@+id/scan_hint" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="12dp" android:gravity="center"
+        android:text="Center the barcode in the frame. Tap it to focus." android:textSize="14sp" android:textColor="#CECBD5"
+        android:accessibilityLiveRegion="polite"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:padding="5dp" android:orientation="horizontal">
+        <Button android:id="@+id/type_isbn" style="@style/ScanAction" android:text="Type ISBN"/>
+        <Button android:id="@+id/pick_barcode" style="@style/ScanAction" android:text="Barcode photo"/>
+    </LinearLayout>
+</LinearLayout>

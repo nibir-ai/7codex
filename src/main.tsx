@@ -1,0 +1,12 @@
+import {createRoot} from "react-dom/client";
+import {Capacitor} from "@capacitor/core";
+import "@fontsource/barlow-condensed/latin-700.css";
+import "@fontsource/ibm-plex-mono/latin-500.css";
+import "./theme.css";
+import "./surfaces.css";
+import "./shelf.css";
+import {App} from "./App";
+import {loadCore} from "./core";
+const root=createRoot(document.getElementById("root")!);
+loadCore().then(()=>root.render(<App/>)).catch(()=>root.render(<main className="boot-error"><h1>Reading engine unavailable</h1><p>Reload to open your library.</p><button className="primary" onClick={()=>location.reload()}>Reload</button></main>));
+if(import.meta.env.PROD&&!Capacitor.isNativePlatform()&&"serviceWorker" in navigator)void navigator.serviceWorker.register("/sw.js").catch(()=>{});

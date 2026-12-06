@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_continue">Continue reading</string>
+    <string name="widget_week">Reading week</string>
+    <string name="widget_continue_description">Your current book and bookmark. Open the book or update your page.</string>
+    <string name="widget_week_description">See your reading streak and weekly goal. Tap to log reading.</string>
+    <string name="widget_desk_label">READING DESK</string>
+    <string name="widget_week_label">READING WEEK</string>
+    <string name="widget_preview_title">Dune</string>
+    <string name="widget_preview_author">Frank Herbert</string>
+    <string name="widget_preview_pages">Page 128 of 412</string>
+    <string name="widget_preview_streak">4 day streak</string>
+    <string name="widget_preview_goal">2 of 3 reading days</string>
+    <string name="widget_update_page">Update page</string>
+    <string name="widget_log">Log reading</string>
+</resources>

@@ -1,0 +1,26 @@
+project_id = "7codex"
+
+[auth]
+additional_redirect_urls = [
+  "app.margin.books://auth",
+  "app.sevencodex.reader://auth/callback",
+  "app.sevencodex.reader://auth/recovery",
+  "http://127.0.0.1:4173/auth/callback",
+  "http://127.0.0.1:4173/auth/recovery",
+  "http://localhost:4173/auth/callback",
+  "http://localhost:4173/auth/recovery",
+  "http://127.0.0.1:5173/auth/callback",
+  "http://127.0.0.1:5173/auth/recovery",
+  "http://localhost:5173/auth/callback",
+  "http://localhost:5173/auth/recovery"
+]
+
+[auth.email]
+enable_confirmations = false
+
+[functions.book-lookup]
+verify_jwt = false
+
+[functions.account-delete]
+verify_jwt = false
+

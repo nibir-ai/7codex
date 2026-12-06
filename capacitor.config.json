@@ -1,0 +1,16 @@
+{
+  "appId": "app.sevencodex.reader",
+  "appName": "7codex",
+  "webDir": "dist",
+  "backgroundColor": "#111114",
+  "android": {
+    "backgroundColor": "#111114"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "contain",
+      "style": "DARK"
+    }
+  }
+}
