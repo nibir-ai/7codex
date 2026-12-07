@@ -49,8 +49,9 @@ async function write(store: string, action: (s: IDBObjectStore) => void) {
     action(tx.objectStore(store));
   });
 }
-export const generalCatalog = () => read<{id:string;books:Book[];updated:number}>("discovery","general");
-export const saveGeneralCatalog = (books:Book[]) => write("discovery",s=>s.put({id:"general",books,updated:Date.now()}));
+export const generalCatalog = (id: string) => read<{books: Book[]; updated: number}>("discovery", id);
+export const saveGeneralCatalog = (id: string, books: Book[]) =>
+  write("discovery", store => store.put({id, books, updated: Date.now()}));
 export const cachedBook = (id: string) => read<Book>("catalog", id);
 export const cacheBook = (book: Book) => write("catalog", (s) => s.put(book));
 async function passwordKey(password: string, salt: Uint8Array<ArrayBuffer>) {

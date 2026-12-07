@@ -1,13 +1,16 @@
 {
   "name": "7codex",
-  "version": "0.4.0",
+  "version": "0.5.0-beta.1",
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/core.mjs --if-needed",
     "dev": "vite --host 127.0.0.1",
+    "prebuild": "node scripts/core.mjs --if-needed",
     "build": "tsc --noEmit && vite build && node scripts/offline.mjs",
     "build:core": "node scripts/core.mjs",
     "preview": "vite preview --host 127.0.0.1",
+    "pretest": "node scripts/core.mjs --if-needed",
     "test": "node --test tests/core.test.mjs",
     "test:e2e": "playwright test",
     "android:sync": "npm run build && cap sync android"

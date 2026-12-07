@@ -16,13 +16,60 @@ test.beforeEach(async({page})=>{
    return route.fulfill({json:{books}});
  });
 });
-async function localReader(p:Page){
+async function localReader(p:Page, takeTour=false){
  await p.goto('/');await get(p,'Get started').click();await get(p,'Use a device library').click();await get(p,'Create a device-only library').click()
  await p.getByRole('textbox',{name:'Reader name',exact:true}).fill('Ada');await p.getByLabel('Email',{exact:true}).fill('reader@example.test');await p.getByLabel('Password',{exact:true}).fill('library-test-2026')
- await get(p,'Create device library').click();await expect(p.getByRole('heading',{name:'Reading desk.'})).toBeVisible()
+ await get(p,'Create device library').click();
+ if(takeTour){await expect(get(p,'Take the tour')).toBeVisible();return;}
+ await get(p,'Skip tour').click();
+ await expect(p.getByRole('heading',{name:'Reading desk.'})).toBeVisible()
 }
 async function scan(p:Page,code:string){await get(p,'Scan ISBN').click();await get(p,'Type ISBN').click();await p.getByLabel('ISBN',{exact:true}).fill(code);await get(p,'Find book').click()}
 async function nav(p:Page,name:string){await p.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:new RegExp(name)}).click()}
+test("first-install reader tour uses real mobile controls and celebrates a saved wishlist pick", async ({page:p,context},info) => {
+  await p.setViewportSize({width:390,height:844});
+  await p.emulateMedia({reducedMotion:"no-preference"});
+  await localReader(p,true);
+  await p.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));await context.setOffline(true);
+  await get(p,"Take the tour").click();
+  const dock=p.getByRole("navigation",{name:"Mobile navigation"});
+  const prompt=p.locator(".guide-card h2");
+  await expect(prompt).toHaveText("Open your library");
+  await p.locator(".guide-card").evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)).then(()=>true));
+  await p.screenshot({path:info.outputPath("tour-mobile.png")});
+  await dock.getByRole("button",{name:"Library"}).click();
+  await expect(prompt).toHaveText("Find your next read");await get(p,"For you").click();
+  await expect(prompt).toHaveText("Try your wishlist");
+  const pick=p.locator(".wishlist-pick").first();
+  const name=await pick.getAttribute("aria-label");
+  await pick.click();await expect(prompt).toHaveText("Back to your shelf");await close(p);
+  await expect(prompt).toHaveText("See your wishlist");await get(p,"Wishlist").click();
+  await expect(p.locator(".book-card h3")).toHaveText(name!.slice(4,-12));
+  await expect(prompt).toHaveText("Visit your reading log");await dock.getByRole("button",{name:"Activity"}).click();
+  await expect(prompt).toHaveText("Open your notebook");await dock.getByRole("button",{name:"Notebook"}).click();
+  await expect(p.getByRole("heading",{name:"Tour complete"})).toBeVisible();
+  await expect(p.locator(".guide-confetti i")).toHaveCount(30);
+  await p.locator(".guide-dialog").evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)).then(()=>true));
+  await p.screenshot({path:info.outputPath("tour-complete.png")});
+  await get(p,"Open my notebook").click();await p.reload();
+  await expect(p.getByRole("heading",{name:"Notebook."})).toBeVisible();
+  await expect(p.locator(".guide-dialog,.guide-layer")).toHaveCount(0);
+});
+
+test("tour resumes after reload, skips without writing and replays from Account",async({page:p})=>{
+  await p.emulateMedia({reducedMotion:"reduce"});
+  await localReader(p,true);await get(p,"Take the tour").click();await nav(p,"Library");await get(p,"For you").click();
+  await expect(p.locator(".guide-card h2")).toHaveText("Try your wishlist");
+  await p.reload();await expect(p.locator(".guide-card h2")).toHaveText("Find your next read");
+  await get(p,"For you").click();await get(p,"Continue without saving").click();await close(p);
+  await get(p,"Wishlist").click();await nav(p,"Activity");await nav(p,"Notebook");
+  await expect(p.getByRole("heading",{name:"Tour complete"})).toBeVisible();
+  await expect(p.locator(".guide-confetti")).toHaveCount(0);await get(p,"Open my notebook").click();
+  await get(p,"Open account").click();await p.getByRole("button",{name:/Replay reader tour/}).click();
+  await get(p,"Take the tour").click();await p.keyboard.press("Escape");await p.reload();
+  await expect(p.locator(".guide-layer,.guide-dialog")).toHaveCount(0);
+  await nav(p,"Library");await expect(p.getByRole("heading",{name:"Add a book to your shelf"})).toBeVisible();
+});
 test("a wishlist-only desk remembers recommendations and purchases keep the same edition", async ({page:p}) => {
   await localReader(p);
   for (const [code,priority,reason] of [[id,5,"Recommended by Meera"],["9780375704024",2,"For the train"]] as const) {
@@ -188,10 +235,89 @@ test("137-book library search, private recommendations and scan match threshold"
   const match=Number((await p.locator(".taste-match>b").innerText()).replace("%",""));expect(match).toBeGreaterThan(75);expect(match).toBeLessThan(100);
   await close(p);await nav(p,"Library");await get(p,"For you").click();
   await expect(p.getByRole("dialog")).toContainText("Based on 3 books");await expect(p.getByRole("dialog")).toContainText("Books to discover");
+  const dune = p.getByRole("region",{name:"Books to discover"}).locator('[data-pick="9780441172719"]');
+  await expect(dune.locator(".match-caption b")).toHaveText(match+"%");
+  await dune.click();
+  await expect(p.locator(".taste-match")).toContainText("Frank Herbert");
+  await expect(p.locator(".taste-match>b")).toHaveText(match+"%");
+  await get(p,"Back to For you").click();await expect(dune).toBeFocused();
+  await get(p,"Add Dune to wishlist").click();
+  await expect(p.getByRole("status").filter({hasText:"Dune added to your wishlist."})).toBeVisible();
+  await expect(dune).toHaveCount(0);
+  await close(p);await expect(p.getByRole("dialog")).toHaveCount(0);await p.reload();await get(p,"Wishlist").click();await get(p,"Open Dune").click();
+  await expect(p.getByText("On your wishlist",{exact:true})).toBeVisible();
+  await expect(p.getByRole("slider")).toHaveValue("3");
+  await close(p);await get(p,"All books").click();
+  await p.getByRole("searchbox",{name:"Search your library"}).fill("Field notes 1");
+  await get(p,"Open Field notes 1").click();await get(p,"Not for me").click();await get(p,"Save changes").click();
+  await expect(p.getByRole("dialog")).toHaveCount(0);await p.reload();await scan(p,"9780441172719");
+  await expect(p.locator(".taste-match")).toContainText("Not for me");
+  const revised=Number((await p.locator(".taste-match>b").innerText()).replace("%",""));
+  expect(match-revised).toBeGreaterThan(25);
+});
+
+test("For you keeps older and partially refreshed catalogs available offline", async ({page:p,context},info) => {
+  await localReader(p);
+  const book = (index:number, title:string) => ({isbn:testISBN(index),title,author:"Catalog writer",summary:""});
+  await p.evaluate(async legacy => {
+    const db = await new Promise<IDBDatabase>((resolve,reject) => {
+      const open = indexedDB.open("7codex");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    await new Promise<void>((resolve,reject) => {
+      const tx = db.transaction("discovery","readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      tx.objectStore("discovery").put({id:"general",updated:Date.now(),books:[legacy]});
+    });
+    db.close();
+  }, book(600,"Old catalog pick"));
+  const requests: unknown[] = [];
+  let partial = false;
+  await p.route("**/functions/v1/book-lookup",route => {
+    const data = route.request().postDataJSON();
+    requests.push(data);
+    if (data.query === "subject:nonfiction") {
+      return partial ? route.fulfill({status:503}) : route.fulfill({json:{books:[book(601,"Nonfiction pick")]}});
+    }
+    const titles = Array.from({length:10},(_,i) => book(610+i, (partial ? "New fiction " : "Fiction ") + (i+1)));
+    return route.fulfill({json:{books:titles}});
+  });
+  await nav(p,"Library");await p.setViewportSize({width:390,height:844});await get(p,"For you").click();
+  const pick = (title: string) => p.getByRole("region",{name:"Explore books"}).getByRole("button",{name:title+" Catalog writer",exact:true});
+  await expect(pick("Old catalog pick")).toBeVisible();
+  expect(requests).toEqual([]);
+  await get(p,"Refresh available books").click();
+  await expect(pick("Nonfiction pick")).toBeVisible();
+  await expect(pick("Old catalog pick")).toHaveCount(0);
+  const expected = [
+    {action:"search",query:"subject:fiction"},{action:"search",query:"subject:nonfiction"},
+  ];
+  expect(requests).toHaveLength(2);
+  expect(requests).toEqual(expect.arrayContaining(expected));
+  partial = true;
+  await get(p,"Refresh available books").click();
+  await expect(p.getByText(/Couldn’t refresh the whole catalog/)).toBeVisible();
+  await expect(pick("New fiction 1")).toBeVisible();
+  await expect(pick("Nonfiction pick")).toBeVisible();
+  expect(requests.slice(2)).toHaveLength(2);
+  expect(requests.slice(2)).toEqual(expect.arrayContaining(expected));
+  await get(p,"Show more books").click();
+  const latePick = p.locator('[data-pick="'+testISBN(619)+'"]');
+  await latePick.click();await get(p,"Back to For you").click();await expect(latePick).toBeFocused();
+  await context.setOffline(true);await expect(get(p,"Refresh available books")).toBeDisabled();
+  await p.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));await p.reload();await get(p,"For you").click();
+  await expect(pick("New fiction 1")).toBeVisible();
+  await expect(pick("Nonfiction pick")).toBeVisible();
+  await expect(get(p,"Refresh available books")).toBeDisabled();
+  expect(await p.getByRole("dialog").evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true);
+  await p.screenshot({path:info.outputPath("for-you-mobile.png"),animations:"disabled"});
 });
 
 test("bookmark, searchable notes, edits and a portable backup round-trip",async({page:p})=>{
  await localReader(p);await scan(p,id);
+ await get(p,"Liked it").click();
  await p.locator(".progress-fields summary").click();
  await p.getByLabel("Total pages",{exact:true}).fill("400");
  await p.getByLabel("Current page",{exact:true}).fill("38");
@@ -214,6 +340,8 @@ test("bookmark, searchable notes, edits and a portable backup round-trip",async(
  const rows=buffer.toString("utf8").trim().split("\n").map(line=>JSON.parse(line));
  expect(rows[0]).toEqual({format:"7codex-library",version:1});expect(rows.at(-1)).toEqual({type:"end",books:1,notes:1,days:1});
  expect(rows.find(r=>r.type==="note").value.photo).toContain("data:image/jpeg;base64,");
+ const rated=rows.find(r=>r.type==="book").value;
+ expect(rated.reaction).toBe("liked");expect(rated.reactionAt).toBeGreaterThan(0);
  await nav(p,"Library");await get(p,"Open "+title).click();await get(p,"Notes (1)").click();await get(p,"Delete note").click();await get(p,"Keep note").click();
  await get(p,"Delete note").click();await get(p,"Confirm delete").click();await expect(p.locator(".note")).toHaveCount(0);await close(p);
  await get(p,"Open account").click();await p.getByRole("button",{name:/^Restore from backup/}).click();
@@ -406,6 +534,7 @@ test('first launch, reduced motion, responsive book turn, reading goal and shelf
  await get(p,'Turn book to see ISBN').click();await expect(get(p,'Show book cover')).toBeVisible();await get(p,'Set a reading goal').click()
  await get(p,'5 days per week').click();await get(p,'mint accent').click();await get(p,'Continue').click();await expect(get(p,'Continue with Google')).toBeVisible()
  await get(p,'Use a device library').click();await get(p,'Create a device-only library').click();await p.getByRole('textbox',{name:'Reader name',exact:true}).fill('Mira');await p.getByLabel('Email',{exact:true}).fill('mira@example.test');await p.getByLabel('Password',{exact:true}).fill('device-pass-888');await get(p,'Create device library').click()
+ await get(p,'Skip tour').click()
  const dock=p.getByRole('navigation',{name:'Mobile navigation'});await dock.getByRole('button',{name:'Account'}).click();await expect(p.getByRole('group',{name:'Reading goal'}).getByRole('button',{name:'5 days per week'})).toHaveAttribute('aria-pressed','true');await expect(get(p,'mint accent')).toHaveAttribute('aria-pressed','true')
  await p.getByRole('switch',{name:'Interface motion'}).click();await expect(p.locator('html')).toHaveAttribute('data-motion','off');await dock.getByRole('button',{name:'Library'}).click();await expect(p.getByRole('heading',{name:'Library.'})).toBeVisible()
  expect(await p.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)

@@ -98,15 +98,19 @@ dialog.find-dialog { height:min(720px,82dvh); }
 .log-search-button small { margin-left:auto;color:var(--sub);font:500 11px var(--mono); }
 .swipe-hint { font-size:.75rem;color:var(--sub); }
 .finder-hint svg { vertical-align:middle; }
-.discover-book { display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:11px 14px;text-align:left; }
-.discover-book>span:last-child { display:grid;gap:3px;min-width:0; }
+.discovery-row { display:flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:13px; }
+.discover-book { display:flex;flex:1;min-width:0;align-items:center;gap:12px;border-radius:12px;padding:11px 14px;text-align:left; }
+.discover-book>span:last-child { display:grid;gap:3px;min-width:0;overflow-wrap:anywhere; }
 .discover-book strong { font-size:.96rem;line-height:1.25;overflow-wrap:anywhere; }
 .discover-book small { font-size:.78rem;color:var(--sub); }
-.discover-books { margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px; }
+.discover-books { display:grid;gap:8px;margin-top:9px; }
+.wishlist-pick { display:grid;place-items:center;min-width:44px;min-height:44px;margin-right:4px;color:var(--accent);border-radius:10px; }
+.wishlist-pick svg { width:19px; }
+.wishlist-pick:hover,.wishlist-pick:focus-visible { background:var(--line); }
+.discovery-feedback:not(:empty) { position:sticky;top:0;z-index:1;padding:9px 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;font-size:.85rem; }
 .for-you-link { border:1px solid var(--line);border-radius:22px;padding:0 15px;min-height:44px; }
 .discovery-group { margin:20px 0; }
 .discovery-group h3 { margin:0;font-size:1rem; }
-.private-discovery .discover-books { grid-template-columns:1fr;margin-top:9px; }
 .discover-book .match-caption { color:var(--sub);font-size:.74rem; }
 .taste-match { display:flex;align-items:center;gap:13px;margin:14px 0;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:#29262f; }
 .taste-match>b { font-size:29px;letter-spacing:-.06em;font-variant-numeric:tabular-nums; }

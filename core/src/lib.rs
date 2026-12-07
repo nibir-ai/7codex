@@ -1,4 +1,5 @@
-//! The camera, ISBN entry and reading calendar share this allocation-free WASM core.
+//! Shared reading, camera and discovery logic for Android and web.
+mod recommendations;
 const CAPACITY: usize = 8192;
 static mut BUFFER: [u8; CAPACITY] = [0; CAPACITY];
 

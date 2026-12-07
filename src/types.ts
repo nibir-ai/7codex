@@ -11,6 +11,8 @@ export interface Book {
 }
 export type Status = "Unread" | "Reading" | "Finished";
 export interface Entry extends Book {
+  reaction?: "liked" | "disliked";
+  reactionAt?: number;
   currentPage?: number;
   reason?: string;
   lastReadAt?: number;

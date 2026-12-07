@@ -1,13 +1,9 @@
+import { renderScreen } from "./screenHost";
 import { useEffect, useRef, useState } from "react";
 import { Camera } from "lucide-react";
 import { enhancePage } from "./core";
 
-export function pageJpeg(
-  source: CanvasImageSource,
-  width: number,
-  height: number,
-  paper = false,
-) {
+export function pageJpeg(source: CanvasImageSource, width: number, height: number, paper = false) {
   const scale = Math.min(1, 1800 / Math.max(width, height)),
     canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width * scale));
@@ -23,13 +19,7 @@ export function pageJpeg(
   }
   return canvas.toDataURL("image/jpeg", 0.85);
 }
-export function PageCapture({
-  attach,
-  cancel,
-}: {
-  attach: (photo: string) => void;
-  cancel: () => void;
-}) {
+export function PageCapture({ attach, cancel }: { attach: (photo: string) => void; cancel: () => void }) {
   const video = useRef<HTMLVideoElement>(null),
     panel = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false),
@@ -59,10 +49,7 @@ export function PageCapture({
         if (!closed) setReady(true);
       } catch {
         stop();
-        if (!closed)
-          setError(
-            "Camera unavailable. Allow camera access, or attach an existing photo.",
-          );
+        if (!closed) setError("Camera unavailable. Allow camera access, or attach an existing photo.");
       }
     }
     void start();
@@ -71,39 +58,23 @@ export function PageCapture({
       stop();
     };
   }, []);
-  return (
-    <div className="page-capture" ref={panel}>
-      <video
-        muted
-        autoPlay
-        playsInline
-        ref={video}
-        aria-label="Book page camera preview"
-        className={paper ? "paper" : ""}
-      />
-      {error ? (
-        <p className="notice" role="alert">
-          {error}
-        </p>
-      ) : (
-        <>
-          <div className="segmented">
-            {[true, false].map((v) => (
-              <button
-                type="button"
-                key={String(v)}
-                aria-pressed={paper === v}
-                onClick={() => setPaper(v)}
-              >
-                {v ? "Paper" : "Color"}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="primary"
-            disabled={!ready}
-            onClick={() => {
+  return renderScreen("page_capture", {
+    panel,
+    video,
+    bookPageCameraPreviewClassName: paper ? "paper" : "",
+    ifError: error
+      ? [true, { error }]
+      : [
+          false,
+          {
+            rowsTrueFalse: [true, false].map((v) => ({
+              buttonKey: String(v),
+              buttonAriaPressed: paper === v,
+              buttonOnClick: () => setPaper(v),
+              buttonText: v ? "Paper" : "Color",
+            })),
+            primaryDisabled: !ready,
+            primaryOnClick: () => {
               const v = video.current;
               if (v?.videoWidth) {
                 try {
@@ -112,16 +83,10 @@ export function PageCapture({
                   setError("The frame could not be captured. Try again.");
                 }
               }
-            }}
-          >
-            <Camera />
-            Capture page
-          </button>
-        </>
-      )}
-      <button type="button" className="quiet" onClick={cancel}>
-        Cancel camera
-      </button>
-    </div>
-  );
+            },
+            camera: Camera,
+          },
+        ],
+    cancel,
+  });
 }

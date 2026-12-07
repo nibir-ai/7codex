@@ -121,7 +121,7 @@ export async function searchBooks(query: string, owner: string, signal: AbortSig
   if (!found.size) {
     const result=await json(endpoint("https://openlibrary.org/search.json", {
       q:query,lang:"en",limit:"12",fields:"key,author_name,subject,editions,editions.title,editions.isbn,editions.cover_i",
-    }),signal,{headers:{"User-Agent":"7codex/0.4"+(openLibrary()?" ("+openLibrary()+")":"")}});
+    }),signal,{headers:{"User-Agent":"7codex/0.5"+(openLibrary()?" ("+openLibrary()+")":"")}});
     if(!Array.isArray(result.docs)) throw new Error("Catalog unavailable");
     for(const work of result.docs.map(record)) for(const edition of list(record(work.editions).docs).map(record)){
       const id=list(edition.isbn).map(isbn).find(value=>value && !conflictingEdition(value));

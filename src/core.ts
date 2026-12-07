@@ -1,4 +1,7 @@
 interface ReaderCore {
+  recommendation_input(len: number): number;
+  recommendation_output(): number;
+  recommend(operation: number): number;
   paper_levels(len: number): number;
   paper_row(len: number, levels: number): void;
   memory: WebAssembly.Memory;
@@ -29,13 +32,23 @@ export function enhancePage(image: ImageData) {
     );
   }
 }
-export async function loadCore() {
-  const response = await fetch("/reader.wasm");
-  if (!response.ok) throw new Error("The reading engine could not load.");
-  const { instance } = await WebAssembly.instantiate(
-    await response.arrayBuffer(),
-  );
+export async function loadCore(bytes?: BufferSource) {
+  if (!bytes) {
+    const response = await fetch("/reader.wasm");
+    if (!response.ok) throw new Error("The reading engine could not load.");
+    bytes = await response.arrayBuffer();
+  }
+  const { instance } = await WebAssembly.instantiate(bytes);
   core = instance.exports as unknown as ReaderCore;
+}
+const encoder = new TextEncoder(), decoder = new TextDecoder();
+export function recommendation<T>(operation: number, request: object): T {
+  const input = encoder.encode(JSON.stringify(request));
+  const ptr = core.recommendation_input(input.length);
+  new Uint8Array(core.memory.buffer, ptr, input.length).set(input);
+  const size = core.recommend(operation);
+  if (!size) throw Error("The reading engine couldn’t interpret this recommendation.");
+  return JSON.parse(decoder.decode(new Uint8Array(core.memory.buffer, core.recommendation_output(), size))) as T;
 }
 function input(data: Uint8Array) {
   if (data.length > 8192) throw new Error("Input is too long.");

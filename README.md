@@ -1,84 +1,61 @@
-# 7codex
+<h1>
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/readme/jacket-mobile.jpg">
+    <img src="docs/readme/jacket.jpg" alt="7codex · A personal reading journal for Android and web" width="1040">
+  </picture>
+</h1>
 
-7codex remembers the books you come across, why you wanted to read them, where you stopped, and the passages you saved. Get started opens account setup directly. A weekly goal and accent are optional and can be changed from Account. Google or email sign-in syncs a shelf between Android and the web. New email accounts on the configured project open immediately after sign-up. Device-only libraries also support reading notes, emoji, and photographed pages.
+A friend hands you a paperback. Scan its ISBN and jot down why they thought of you. Weeks later, open the same entry to find your bookmark and the passage you wanted to talk about.
 
-## Run locally
+**[Download the Android beta][apk]** · [See what's coming in 0.5.0](#upcoming-in-050) · [Request&nbsp;a&nbsp;feature](#request-a-feature)
 
-Install Node.js 22.12 or newer, then run these commands from the project directory.
+## Back to page 84
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/readme/reading-room-mobile.png">
+  <img src="docs/readme/reading-room.png" alt="A sample shelf with Dune bookmarked at page 84 and a notebook entry on that page about bringing the map of Arrakis to book club." width="1000">
+</picture>
+
+On this shelf, searching the notebook for *book club* takes you straight to that note in *Dune*. You can also photograph a passage and file it under its page number.
+
+- **At the bookshop.** Search by title or author, or scan the barcode. Give a wishlist book a purchase priority. When you bring it home, marking it owned keeps the reason you saved it.
+- **Between chapters.** Borrowed books get bookmarks, notes, and reading logs too. On Android, the home screen widgets can open your current book or log a reading day.
+- **On your devices.** Choose an encrypted device-only library or sign in to sync your shelf across Android and the web. A portable backup includes your books, notes, page photos, and reading logs.
+
+## Upcoming in 0.5.0
+
+Try these two features today in the first public beta. [Beta release notes][beta]
+
+**A guided first visit.** Follow the highlights, save a book to your wishlist, and find your way to Activity and Notebook. Confetti marks the finish. Skip the tour or replay it from Account.
+
+**Recommendations with a reason.** Read, log, or rate three different works to start seeing on-device taste matches. **Liked it** and **Not for me** steer suggestions and ISBN scan results. On this sample shelf, liking *Persuasion* brought up another Jane Austen novel.
+
+<img src="docs/readme/taste-match.png" width="380" alt="Pride and Prejudice, 87% taste match. You liked Persuasion, also by Jane Austen.">
+
+## Try 7codex
+
+**On Android 7 or newer,** download the APK from the first beta release and open it on your phone to install. [Download the signed APK][apk]
+
+**In a browser,** unzip the web build and serve its contents at localhost or over HTTPS. [Download the web build][web]
+
+**To run from source,** install Node.js 22.12 or newer, unzip the beta source, then run these commands in the project folder. [Download the beta source][source]
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open the localhost address printed by Vite. For an installable web build with offline support, run `npm run build` and `npm run preview`. Serve the contents of `dist/` over HTTPS when hosting the app. Browser camera access works on localhost or HTTPS.
+Open the local address printed in the terminal. [Developer guide](docs/development.md)
 
-## Android
+## Request a feature
 
-The Android project uses Capacitor 8, JDK 21, and Android SDK 36. Set `JAVA_HOME` and `ANDROID_HOME` to those installations, or open the project in Android Studio.
+Tell us what you were trying to do with a book and what would have helped. For example, “I lend books to friends and want to remember who has my copy.” Mention whether you read on Android, the web, or both. If someone has already suggested it, add your example to their issue.
 
-```powershell
-npm run android:sync
-.\android\gradlew.bat -p android :app:assembleDebug
-```
+[Browse existing requests][issues] · **[Write a request][request]**
 
-The installable development APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. From macOS or Linux, run `./android/gradlew -p android :app:assembleDebug`.
-
-## Android release
-
-The release build enables R8 and resource shrinking. Set `SEVENCODEX_UPLOAD_STORE` to the publisher's upload keystore path and set `SEVENCODEX_UPLOAD_ALIAS`, `SEVENCODEX_STORE_PASSWORD`, and `SEVENCODEX_KEY_PASSWORD` in the build environment. Keep these credentials outside the project. Without those variables Gradle can build an unsigned bundle for validation.
-
-```powershell
-npm run android:sync
-.\android\gradlew.bat -p android :app:bundleRelease
-```
-
-The bundle is written to `android/app/build/outputs/bundle/release/app-release.aab`. Host the web build before submitting the store listing. The public privacy and account deletion pages are at `/privacy/index.html` and `/delete-account/index.html`. The deletion page opens authenticated account management and requires explicit confirmation. Supply the publisher's public contact on the privacy page and the listing.
-
-## How the library works
-
-- Android uses CameraX for a rear-camera preview, tap-to-focus, zoom, and a light on supported phones. The scanner decodes luminance rows locally with ZXing, including soft or rotated EAN-13 labels. Browser camera and image scanning use the Rust engine in `core/`. The shared WebAssembly binary checks ISBNs, converts ISBN-10, enhances page photos, and calculates reading streaks on both platforms.
-- Lookups check the reader’s shelf, eight bundled editions, and cached metadata first. The hosted lookup checks Google Books for the scanned edition. Apple Books and Open Library provide additional coverage. You can enter a missing edition by hand. Available summaries vary by edition.
-- Title and author search checks the shelf immediately and requests ISBN-identified editions through the existing Supabase book lookup. The endpoint uses Google Books, falls back to Open Library, and caches searches. Bundled editions remain available offline. A pasted ISBN-10 or ISBN-13 opens the edition directly.
-- Reading status is independent of ownership, so borrowed books can be read, logged and finished. The wishlist can keep a recommendation or reason alongside purchase priority. Mark as owned keeps that record, bookmark and notes.
-- The desk resumes the most recently read book and lets you switch books or update a bookmark directly. When only wishlist books are available it shows the highest priority. A page bookmark can include the edition’s total pages. Advancing it adds one reading day, and reaching the last page marks the book finished. The reading desk can also log today in one tap.
-- The reading log displays swipeable book covers, with direct search for larger shelves and keyboard navigation and a full-width, local library search. Returning from book details restores the search query and position.
-- Library → For you ranks locally available books using on-device reading history. After three distinct read or logged works, scans can show an estimated affinity with matching authors, subjects or summary terms. Same-work editions are excluded from their own score. The score is a heuristic, and the general catalog refresh sends no personalized signals.
-- Android includes two resizable home screen widgets. Continue reading opens the edition or its bookmark. Reading week shows the streak, the seven days and the weekly goal, with a shortcut to log a book. Add either widget in Account or the home screen widget picker.
-- The notebook can start a note for any saved book, record an optional page number, and reopen a specific search result. Unsubmitted new notes stay available while navigating in the current signed-in session. It also supports editing, page attachment replacement, and confirmed note deletion. In Account, a portable `.7codex` backup exports books, notes, photographs, and reading logs. Restore previews additions and keeps existing records. Android uses the system file picker for both directions. Exported backup files are readable by anyone who has the file.
-- A reading log records a local calendar date and a book. Logging multiple books in one day counts as one streak day. The current streak remains available through the day after the last entry.
-- A synced account keeps an offline cache in IndexedDB. Book records, notes, day entries, and settings sync individually over Supabase. Postgres row-level security restricts reads to the owner. Writes check the previous revision, and Account lets the reader resolve competing edits. A captured page travels with its note.
-- Device-only libraries use a per-account PBKDF2-SHA256 key with 600,000 iterations and AES-GCM encryption for books, notes, and page images. Clearing app or site data removes that device’s library. Account supports importing an existing device library into a signed-in shelf.
-
-## Supabase
-
-The client uses the existing Margin project. Android returns from sign-in and password reset through `app.sevencodex.reader://auth/callback` and `app.sevencodex.reader://auth/recovery`. The localhost preview and development redirects are listed in `supabase/config.toml`. For a new web origin, add its HTTPS callback and recovery paths to the project’s authorized redirect list and serve `index.html` for both paths.
-
-To point the app at a different project, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` before building. Apply the reader migration, enable the sign-in providers, and deploy the Edge functions with their server-side credentials. The shared Edge functions also depend on the original project’s rate-limit and account-management database functions. The Google Books credential stays on the server.
-
-## Build the Rust engine
-
-The repository includes the compiled engine so the interface can run with Node alone. After editing the Rust source, use a Rust installation with Cargo on PATH.
-
-```sh
-rustup target add wasm32-unknown-unknown
-npm run build:core
-npm test
-```
-
-## Verify
-
-```sh
-npm run build
-npm test
-npm run test:e2e
-```
-
-Browser tests use Edge on Windows and Playwright Chromium elsewhere. Install the latter with `npx playwright install chromium` if needed. The suite exercises streamed and photographed barcodes, account access, offline reloads, notes with attachments, purchase priorities, and mobile navigation.
-
-## Design and assets
-
-The dark interface uses Geist, Barlow Condensed, and IBM Plex Mono. The onboarding paperback rotates from the cover to the edition’s barcode. The weekly reading dial, expandable navigation, sheet transitions, and Android haptics respond to reader actions. Account includes motion and haptic controls. The bundled catalog displays publisher cover art from Penguin Random House and the Apple Books catalog. Lucide supplies the interface icons.
-
-The reading calendar and reduced-motion behavior draw on [Streak](https://github.com/InlitX/streak). The other interaction references were [Breezy Weather](https://github.com/breezy-weather/breezy-weather), [Gramophone](https://github.com/FoedusProgramme/Gramophone), and [Kvaesitso](https://github.com/MM2-0/Kvaesitso).
-
+[beta]: https://github.com/nibir-ai/7codex/releases/tag/v0.5.0-beta.1
+[apk]: https://github.com/nibir-ai/7codex/releases/download/v0.5.0-beta.1/7codex-0.5.0-beta.1-android.apk
+[web]: https://github.com/nibir-ai/7codex/releases/download/v0.5.0-beta.1/7codex-0.5.0-beta.1-web.zip
+[source]: https://github.com/nibir-ai/7codex/archive/refs/tags/v0.5.0-beta.1.zip
+[issues]: https://github.com/nibir-ai/7codex/issues?q=is%3Aissue
+[request]: https://github.com/nibir-ai/7codex/issues/new?body=%23%23%20What%20I%27d%20like%20to%20do%0A%0A%0A%23%23%20When%20this%20would%20help%0A%0A%0A%23%23%20Where%20I%20read%0A%0AAndroid%2C%20web%2C%20or%20both

@@ -17,6 +17,8 @@ function parseBook(v: unknown): Entry {
   const b: Entry = {isbn:v.isbn,title:v.title,author:v.author,summary:v.summary,owned:v.owned,want:v.want,
     status:v.status as Entry["status"],priority:v.priority,added:v.added};
   if (v.reason !== undefined) {if (!str(v.reason,600)) throw invalid(); b.reason=v.reason;}
+  if (v.reaction !== undefined) {if (v.reaction !== "liked" && v.reaction !== "disliked") throw invalid(); b.reaction=v.reaction;}
+  if (v.reactionAt !== undefined) {if (!integer(v.reactionAt,Number.MAX_SAFE_INTEGER)) throw invalid(); b.reactionAt=v.reactionAt;}
   if (v.lastReadAt !== undefined) {if (!integer(v.lastReadAt,Number.MAX_SAFE_INTEGER)) throw invalid(); b.lastReadAt=v.lastReadAt;}
   for (const k of ["genre","source"] as const) if (str(v[k],4096)) b[k] = v[k];
   if (str(v.cover,8192) && (/^https:\/\//i.test(v.cover) || /^\/art\/\d{13}\.webp$/.test(v.cover))) b.cover=v.cover;
