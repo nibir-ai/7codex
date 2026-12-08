@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import {BookCheck, Bookmark, Camera, Check, ImagePlus, LibraryBig, LockKeyhole, NotebookPen, Pencil, Trash2, Save, Smile, X} from "lucide-react";
+import {BookCheck, Bookmark, Camera, Check, ImagePlus, LibraryBig, LockKeyhole, NotebookPen, Pencil, Trash2, Save, Smile, X, Star} from "lucide-react";
 import { PageCapture, pageJpeg } from "./PageCapture";
 import { Cover, hue } from "./UI";
 import { bookmark } from "./shelf";
@@ -26,6 +26,8 @@ type BookProps = {
   save: (entry: Entry) => Promise<void>;
   addNote: (note: Note, original?: Note) => Promise<void>;
   removeNote: (note: Note) => Promise<void>;
+  /** Decision-sheet ownership intent ("own" | "want") for fresh scans. */
+  intent?: "own" | "want";
 };
 export type NoteDraft = {text: string; photo: string; page: string};
 export function BookForm({
@@ -36,11 +38,12 @@ export function BookForm({
   noteId, drafts,
   save,
   addNote,remove,removeNote,
+  intent,
 }: BookProps) {
   const [tab, setTab] = useState(initialNotes && entry ? "notes" : "book"),
-    [owned, setOwned] = useState(entry?.owned ?? true),
+    [owned, setOwned] = useState(entry?.owned ?? (intent ? intent === "own" : true)),
     [status, setStatus] = useState<Status>(entry?.status ?? "Unread");
-  const [want, setWant] = useState(entry?.want ?? true),
+  const [want, setWant] = useState(entry?.want ?? (intent ? intent === "want" : true)),
     [priority, setPriority] = useState(entry?.priority || 3),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -48,8 +51,24 @@ export function BookForm({
   const [page, setPage] = useState(entry?.currentPage?.toString() ?? "");
   const [total, setTotal] = useState((entry?.totalPages ?? book.totalPages)?.toString() ?? "");
   const [reason, setReason] = useState(entry?.reason ?? "");
+  const [rating, setRating] = useState<number>(entry?.rating ?? 0);
+  const [tagsText, setTagsText] = useState((entry?.tags ?? []).join(", "));
+  const [location, setLocation] = useState(entry?.location ?? "");
+  const [borrowedFrom, setBorrowedFrom] = useState(entry?.borrowedFrom ?? "");
+  const [lentTo, setLentTo] = useState(entry?.lentTo ?? "");
+  const [dueBack, setDueBack] = useState(entry?.dueBackAt ? new Date(entry.dueBackAt).toISOString().slice(0, 10) : "");
+  const [editTitle, setEditTitle] = useState(book.title);
+  const [editAuthor, setEditAuthor] = useState(book.author);
+  const [editCover, setEditCover] = useState(book.cover ?? "");
   const [metadata, setMetadata] = useState<Book>(book);
   const [looking, setLooking] = useState(false), [lookupMessage,setLookupMessage] = useState("");
+  // Keep ownership in sync with the decision-sheet choice for fresh scans.
+  const intentRef = useRef(intent);
+  useEffect(() => {
+    if (intentRef.current === intent) return;
+    intentRef.current = intent;
+    if (!entry && intent) { setOwned(intent === "own"); setWant(intent === "want"); }
+  }, [intent, entry]);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   async function findSummary() {
@@ -70,14 +89,27 @@ export function BookForm({
     setBusy(true);
     setError("");
     try {
+      const cleanedTags = [...new Set(tagsText.split(",").map((t) => t.trim()).filter(Boolean))].slice(0, 20);
+      const dueMs = dueBack ? Date.parse(dueBack + "T12:00:00") : undefined;
       await save({
         ...entry, ...metadata,
+        title: editTitle.trim() || metadata.title,
+        author: editAuthor.trim(),
+        cover: editCover.trim() || undefined,
         ...bookmark(page, total, status),
         reason: reason.trim() || undefined,
         owned,
         want: !owned && want,
         priority: !owned && want ? priority : 0,
         added: entry?.added ?? Date.now(),
+        rating: rating > 0 ? rating : undefined,
+        tags: cleanedTags.length ? cleanedTags : undefined,
+        location: location.trim() || undefined,
+        borrowedFrom: borrowedFrom.trim() || undefined,
+        borrowedAt: borrowedFrom.trim() ? (entry?.borrowedAt ?? Date.now()) : undefined,
+        lentTo: lentTo.trim() || undefined,
+        lentAt: lentTo.trim() ? (entry?.lentAt ?? Date.now()) : undefined,
+        dueBackAt: lentTo.trim() && dueMs && !Number.isNaN(dueMs) ? dueMs : undefined,
       });
     } catch (e) {
       setError(message(e));
@@ -204,6 +236,31 @@ export function BookForm({
               </div>
               <small>Moving your bookmark forward logs today as a reading day.</small>
             </details>
+          <details className="progress-fields">
+            <summary>Your rating, tags &amp; place <span>{rating ? rating + " / 5" : "Rate this book"}</span></summary>
+            <div className="rate-row" role="radiogroup" aria-label="Your rating">
+              {[0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map((v) => (
+                <button key={v} type="button" role="radio" aria-checked={rating === v} aria-label={v + " of 5 stars"}
+                  className={rating >= v ? "on" : ""} onClick={() => setRating(rating === v ? 0 : v)}><Star size={16}/></button>
+              ))}
+              {rating > 0 && <button type="button" className="quiet" onClick={() => setRating(0)}>Clear</button>}
+            </div>
+            <label>Tags <small>comma separated</small><input value={tagsText} maxLength={400} onChange={(e) => setTagsText(e.target.value)} placeholder="sci-fi, gifts, summer-2026"/></label>
+            <label>Shelf or box location<input value={location} maxLength={200} onChange={(e) => setLocation(e.target.value)} placeholder="Bedroom shelf, Box 3"/></label>
+          </details>
+          <details className="progress-fields">
+            <summary>Lending <span>{lentTo ? "Lent to " + lentTo : borrowedFrom ? "Borrowed from " + borrowedFrom : "Not lent out"}</span></summary>
+            <label>Borrowed from<input value={borrowedFrom} maxLength={200} onChange={(e) => setBorrowedFrom(e.target.value)} placeholder="Who lent it to you?"/></label>
+            <label>Lent to<input value={lentTo} maxLength={200} onChange={(e) => setLentTo(e.target.value)} placeholder="Who has your copy?"/></label>
+            {lentTo.trim() && <label>Due back<input type="date" value={dueBack} onChange={(e) => setDueBack(e.target.value)}/></label>}
+          </details>
+          <details className="progress-fields">
+            <summary>Edition details</summary>
+            <label>Title<input value={editTitle} maxLength={300} onChange={(e) => setEditTitle(e.target.value)}/></label>
+            <label>Author<input value={editAuthor} maxLength={220} onChange={(e) => setEditAuthor(e.target.value)}/></label>
+            <label>Cover URL<input value={editCover} maxLength={2000} inputMode="url" onChange={(e) => setEditCover(e.target.value)} placeholder="https://…"/></label>
+            <small>ISBN {book.isbn} identifies this edition and can’t change.</small>
+          </details>
           <details className="reason-fields" key={String(owned)} open={!owned || !!entry?.reason}>
             <summary>Why I saved this book</summary>
             <label><span className="sr-only">Why I saved this book</span>

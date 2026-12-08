@@ -28,7 +28,7 @@ declare
 begin
   if reader is null then raise exception 'Authentication required' using errcode='42501'; end if;
   if previous is null or previous<0 or item is null or
-     item !~ '^(book:97[89][0-9]{10}|note:[a-fA-F0-9-]{36}|day:[0-9]{4}-[0-9]{2}-[0-9]{2}:97[89][0-9]{10}|prefs:(goal|accent|motion|haptics)|profile:name)$'
+     item !~ '^(book:97(8|9[1-9])[0-9]{10}|note:[a-fA-F0-9-]{36}|day:[0-9]{4}-[0-9]{2}-[0-9]{2}:97(8|9[1-9])[0-9]{10}|prefs:(goal|accent|motion|haptics|market|tasteGenres|tastePace|tasteMood|tasteAuthors|tasteAvoid|tasteAt)|profile:name)$'
      or octet_length(content::text)>4194304 then
     raise exception 'Invalid library item' using errcode='22023';
   end if;

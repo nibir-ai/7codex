@@ -14,7 +14,7 @@ export function conflictingEdition(isbn: string): Book | undefined {
 }
 const googleKey = () => Deno.env.get("GOOGLE_BOOKS_API_KEY") ?? "";
 
-const openLibrary = () => Deno.env.get("MARGIN_OPENLIBRARY_CONTACT") ?? "";
+const openLibrary = () => Deno.env.get("CODEX_OPENLIBRARY_CONTACT") ?? Deno.env.get("MARGIN_OPENLIBRARY_CONTACT") ?? "";
 const requestSignal = (signal: AbortSignal, timeout = 7200) =>
   AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
 const json = async (url: URL, signal: AbortSignal, init?: RequestInit) =>
@@ -38,7 +38,7 @@ function bookIds(info: Dict): string[] {
   });
 }
 
-async function googleBooks(id: string, signal: AbortSignal): Promise<Dict[]> {
+async function googleBooks(id: string, market: string, signal: AbortSignal): Promise<Dict[]> {
   const key = googleKey();
   if (!key) return [];
   const payload = await json(
@@ -46,7 +46,7 @@ async function googleBooks(id: string, signal: AbortSignal): Promise<Dict[]> {
       q: "isbn:" + id,
       maxResults: "10",
       printType: "books",
-      country: "IN",
+      country: market,
       key,
     }),
     signal,
@@ -99,7 +99,7 @@ function googleEdition(id: string, volume: Dict): Book {
 }
 
 const searches = new Map<string, {until:number; books:Book[]}>();
-export async function searchBooks(query: string, owner: string, signal: AbortSignal): Promise<Book[]> {
+export async function searchBooks(query: string, owner: string, market: string, signal: AbortSignal): Promise<Book[]> {
   const key = query.normalize("NFKC").toLowerCase().replace(/\s+/g," ").trim();
   const cached = searches.get(key);
   if (cached && cached.until > Date.now()) return cached.books;
@@ -108,7 +108,7 @@ export async function searchBooks(query: string, owner: string, signal: AbortSig
   if (googleKey()) {
     try {
       const result = await json(endpoint("https://www.googleapis.com/books/v1/volumes", {
-        q:query, printType:"books", maxResults:"16", key:googleKey(), country:"IN",
+        q:query, printType:"books", maxResults:"16", key:googleKey(), country:market,
         fields:"items(volumeInfo(title,authors,industryIdentifiers,language,publisher,publishedDate,pageCount,imageLinks,description,categories))",
       }), requestSignal(signal, 3900));
       for(const item of list(result.items)) {
@@ -140,19 +140,22 @@ export async function searchBooks(query: string, owner: string, signal: AbortSig
 export async function lookupBook(
   id: string,
   signal: AbortSignal,
+  market = "IN",
+  owner?: string,
 ): Promise<Book> {
   const conflict = conflictingEdition(id);
   if (conflict) return conflict;
-  const key = "book:in:v3:" + id;
-  const cached = record(await rpc("margin_cache_get", { cache_key: key }));
+  const key = "book:" + market.toLowerCase() + ":v3:" + id;
+  const cached = record(await rpc("codex_cache_get", { cache_key: key }));
   if (
     cached.isbn === id && cached.title && cached.editionStatus === "CONFIRMED"
   ) return cached as Book;
+  if (owner) await reserve(owner, "lookup");
   let result: Book | undefined;
   let upstreamError = false;
   if (googleKey()) {
     try {
-      const matches = await googleBooks(id, signal);
+      const matches = await googleBooks(id, market, signal);
       const volume = record(matches[0]?.volumeInfo);
       const title = str(volume.title);
       if (title) {
@@ -182,7 +185,7 @@ export async function lookupBook(
           jscmd: "data",
         }),
         signal,
-        { headers: { "User-Agent": "Margin (" + openLibrary() + ")" } },
+        { headers: { "User-Agent": "7codex (" + openLibrary() + ")" } },
       );
       const book = record(rows["ISBN:" + id]);
       const identifiers = [
@@ -212,13 +215,7 @@ export async function lookupBook(
   }
   if (result) {
     result.editionStatus = "CONFIRMED";
-    if (Deno.env.get("MARGIN_ENABLE_PROVIDER_CACHE") === "true") {
-      await rpc("margin_cache_set", {
-        cache_key: key,
-        value: result,
-        ttl: 86400,
-      });
-    }
+    await rpc("codex_cache_set", { cache_key: key, value: result, ttl: 86400 }).catch(() => {});
     return result;
   }
   return {

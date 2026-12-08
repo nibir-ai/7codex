@@ -2,11 +2,12 @@ import type {User} from '@supabase/supabase-js'
 import {cloud,userName} from './supabase'
 import {changeCloudCache,getCloudCache} from './storage'
 import {defaults,emptyLibrary,type Library,type Entry,type Note,type Preferences} from './types'
+import {sanitizeMarket} from './market'
 
-type Value=string|number|boolean|Entry|Note|null
+type Value=string|number|boolean|string[]|Entry|Note|null
 interface Item {value:Value;revision:number;dirty?:boolean;other?:{value:Value;revision:number}}
 export interface Cache {id:string;cursor:number;items:Record<string,Item>}
-export type CloudAccount={cloudId:string;email:string;name:string;library:Library;pending:number;conflicts:string[]}
+export type CloudAccount={cloudId:string;email:string;name:string;library:Library;pending:number;conflicts:string[];conflictDetails:ConflictInfo[]}
 const blank=(id:string):Cache=>({id,cursor:0,items:{}})
 const equal=(a:unknown,b:unknown):boolean=>{
   if(a===b)return true
@@ -22,10 +23,22 @@ function entries(library:Library){
   for(const [day,books] of Object.entries(library.activity))for(const id of books)rows.set('day:'+day+':'+id,true)
   for(const [k,v] of Object.entries(library.preferences||defaults))rows.set('prefs:'+k,v)
   if(library.readerName)rows.set('profile:name',library.readerName)
+  rows.set('prefs:market',sanitizeMarket(library.preferences?.market ?? defaults.market))
+  // Taste seed travels as ordinary preference rows (same as goal/accent).
+  // It is input data only — matching is always computed on-device.
+  if(library.taste){
+    rows.set('prefs:tasteGenres',library.taste.genres)
+    rows.set('prefs:tastePace',library.taste.pace)
+    rows.set('prefs:tasteMood',library.taste.mood)
+    rows.set('prefs:tasteAuthors',library.taste.authors)
+    rows.set('prefs:tasteAvoid',library.taste.avoid)
+    rows.set('prefs:tasteAt',library.taste.completedAt)
+  }
   return rows
 }
 function materialize(doc:Cache):Library{
   const library=emptyLibrary(), prefs={...defaults}
+  const tasteParts:Partial<import('./types').TasteProfile>={}
   for(const [key,item] of Object.entries(doc.items)){
     const v=item.value
     if(v===null)continue
@@ -33,8 +46,17 @@ function materialize(doc:Cache):Library{
     if(type==='book'&&typeof v==='object')library.books.push(v as Entry)
     else if(type==='note'&&typeof v==='object')library.notes.push(v as Note)
     else if(type==='day'&&v===true)(library.activity[id]??=[]).push(isbn)
-    else if(type==='prefs'&&Object.hasOwn(defaults,id))Object.assign(prefs,{[id]:v})
+    else if(type==='prefs'&&id==='tasteGenres'&&Array.isArray(v))tasteParts.genres=v.filter((x):x is string=>typeof x==='string')
+    else if(type==='prefs'&&id==='tastePace'&&typeof v==='string')tasteParts.pace=v as never
+    else if(type==='prefs'&&id==='tasteMood'&&typeof v==='string')tasteParts.mood=v as never
+    else if(type==='prefs'&&id==='tasteAuthors'&&Array.isArray(v))tasteParts.authors=v.filter((x):x is string=>typeof x==='string')
+    else if(type==='prefs'&&id==='tasteAvoid'&&Array.isArray(v))tasteParts.avoid=v.filter((x):x is string=>typeof x==='string')
+    else if(type==='prefs'&&id==='tasteAt'&&typeof v==='number')tasteParts.completedAt=v
+    else if(type==='prefs'&&Object.hasOwn(defaults,id))Object.assign(prefs,{[id]:id==='market'?sanitizeMarket(v):v})
     else if(key==='profile:name'&&typeof v==='string')library.readerName=v
+  }
+  if(tasteParts.genres||tasteParts.pace||tasteParts.mood||tasteParts.authors||tasteParts.avoid||tasteParts.completedAt){
+    library.taste={genres:tasteParts.genres??[],pace:tasteParts.pace??'mixed',mood:tasteParts.mood??'knowledge',authors:tasteParts.authors??[],avoid:tasteParts.avoid??[],completedAt:tasteParts.completedAt??0}
   }
   const present=new Set(library.books.map(b=>b.isbn))
   library.notes=library.notes.filter(n=>present.has(n.isbn))
@@ -46,10 +68,25 @@ function materialize(doc:Cache):Library{
   library.preferences=prefs as Preferences
   return library
 }
+export interface ConflictInfo { key: string; label: string; local: Value; remote: Value }
+export function conflictLabel(key: string, local: Value, remote: Value): string {
+  const pick = (v: Value): string => {
+    if (v && typeof v === "object" && "isbn" in v) return String((v as Entry).title || (v as Entry).isbn);
+    if (typeof v === "string" && key.startsWith("note:")) return v.slice(0, 60) + (v.length > 60 ? "…" : "");
+    if (key.startsWith("day:")) return "Reading day " + key.split(":")[1];
+    if (key.startsWith("prefs:")) return "Setting " + key.slice(6);
+    if (key === "profile:name") return "Reader name";
+    return key;
+  };
+  return pick(local) || pick(remote) || key;
+}
 export async function cloudAccount(user:User):Promise<CloudAccount>{
   const doc=await getCloudCache<Cache>(user.id)||blank(user.id)
   const library=materialize(doc)
-  return {cloudId:user.id,email:user.email||'',name:library.readerName||userName(user),library,pending:Object.values(doc.items).filter(i=>i.dirty).length,conflicts:Object.keys(doc.items).filter(k=>doc.items[k].other)}
+  const conflictDetails: ConflictInfo[] = Object.entries(doc.items)
+    .filter(([,i])=>i.other)
+    .map(([key,i])=>({key,label:conflictLabel(key,i.value,i.other!.value),local:i.value,remote:i.other!.value}))
+  return {cloudId:user.id,email:user.email||'',name:library.readerName||userName(user),library,pending:Object.values(doc.items).filter(i=>i.dirty).length,conflicts:conflictDetails.map(c=>c.key),conflictDetails}
 }
 export async function stageLibrary(account:CloudAccount,next:Library){
   const before=entries(account.library), after=entries(next)
@@ -93,10 +130,12 @@ export function syncLibrary(id:string):Promise<void>{
   })()
   inFlight.set(id,job);return job
 }
+const PUSH_BATCH = 8;
 async function sync(id:string){
   const {data:auth,error:authError}=await cloud.auth.getSession()
   if(authError||auth.session?.user.id!==id)throw Error('Sign in again to sync your shelf.')
-  const sameReader=async()=>{const {data}=await cloud.auth.getSession();if(data.session?.user.id!==id)throw Error('The reader account changed.')}
+  let token=auth.session.access_token
+  const sameReader=async()=>{const {data}=await cloud.auth.getSession();if(data.session?.user.id!==id)throw Error('The reader account changed.');token=data.session.access_token}
   let cursor=(await getCloudCache<Cache>(id))?.cursor||0
   while(true){
     await sameReader()
@@ -110,19 +149,32 @@ async function sync(id:string){
     if(rows.length<25)break
     cursor=rows[rows.length-1].revision
   }
-  const doc=await getCloudCache<Cache>(id)
-  for(const [entity,sent] of Object.entries(doc?.items||{})){
-    if(!sent.dirty || sent.other)continue
+  // Push dirty rows in small concurrent batches. A failure in one batch does
+  // not abort the rest: successes are committed, failures stay dirty and are
+  // retried on the next sync, and the first error is surfaced at the end.
+  const snapshot=await getCloudCache<Cache>(id)
+  const pending=Object.entries(snapshot?.items||{}).filter(([,sent])=>sent.dirty&&!sent.other)
+  let firstError:unknown
+  for(let i=0;i<pending.length;i+=PUSH_BATCH){
     await sameReader()
-    const {data,error}=await cloud.rpc('codex_write_item',{item:entity,previous:sent.revision,content:sent.value}).setHeader('Authorization','Bearer '+auth.session.access_token)
-    if(error)throw error
-    await changeCloudCache<Cache>(id,old=>{
-      if(!old)throw Error('Library unavailable.')
-      const item=old.items[entity]
-      if(data.conflict)receive(old,{entity,revision:data.revision,value:data.value})
-      else if(item && item.revision<=data.revision){item.revision=data.revision;item.dirty=!equal(item.value,sent.value);delete item.other}
-      return old
-    })
+    const batch=pending.slice(i,i+PUSH_BATCH)
+    const results=await Promise.allSettled(batch.map(async([entity,sent])=>{
+      const {data,error}=await cloud.rpc('codex_write_item',{item:entity,previous:sent.revision,content:sent.value}).setHeader('Authorization','Bearer '+token)
+      if(error)throw error
+      return {entity,sent,data}
+    }))
+    for(const r of results){
+      if(r.status==='rejected'){firstError??=r.reason;continue}
+      const {entity,sent,data}=r.value
+      await changeCloudCache<Cache>(id,old=>{
+        if(!old)throw Error('Library unavailable.')
+        const item=old.items[entity]
+        if(data.conflict)receive(old,{entity,revision:data.revision,value:data.value})
+        else if(item && item.revision<=data.revision){item.revision=data.revision;item.dirty=!equal(item.value,sent.value);delete item.other}
+        return old
+      })
+    }
   }
+  if(firstError)throw firstError
 }
 

@@ -26,7 +26,32 @@ type DeskProps = {
   quickLog: (isbn: string) => Promise<void>; acquire: (book: Entry) => Promise<void>;
   updatePage: (book: Entry) => void; choose: () => void;
 };
-export function Desk({library,now,prefs,selected,open,scan,browse,log,shelf,quickLog,acquire,updatePage,choose}: DeskProps) {
+export function HomeHero({library,scan,browse,check}:{library:Library;scan:()=>void;browse:()=>void;check:(q:string)=>void}){
+  const [q,setQ]=useState("")
+  const owned=library.books.filter(b=>b.owned).length
+  const wish=library.books.filter(b=>!b.owned&&b.want).sort((x,y)=>y.priority-x.priority||y.added-x.added)
+  const lent=library.books.filter(b=>b.lentTo).length
+  return <section className="home-hero panel">
+    <button className="hero-scan" onClick={scan} aria-label="Scan a book ISBN">
+      <span className="hero-frame tl"/><span className="hero-frame tr"/><span className="hero-frame bl"/><span className="hero-frame br"/>
+      <span className="hero-sweep" aria-hidden="true"/>
+      <ScanLine size={44} className="hero-icon"/>
+      <span><b>Scan a book</b><small>Point at the ISBN on the back cover</small></span>
+    </button>
+    <form className="hero-check" onSubmit={e=>{e.preventDefault();if(q.trim())check(q.trim())}}>
+      <Search size={17}/>
+      <input type="search" aria-label="Check a title or author" placeholder="Or type a title / author to check your shelf…" value={q} maxLength={160} onChange={e=>setQ(e.target.value)}/>
+      <button type="submit" className="secondary" disabled={!q.trim()}>Check</button>
+    </form>
+    <div className="hero-stats" aria-label="Shelf summary">
+      <span><b>{owned}</b> owned</span><span aria-hidden="true">·</span>
+      <span><b>{wish.length}</b> wishlist{wish[0]&&<> · top: <button className="quiet inline" onClick={()=>check(wish[0].title)}>{wish[0].title}</button></>}</span><span aria-hidden="true">·</span>
+      <span><b>{lent}</b> lent out</span>
+      <button className="quiet inline hero-browse" onClick={browse}>Browse catalog</button>
+    </div>
+  </section>
+}
+export function Desk({library,now,prefs,selected,open,scan,browse,log,shelf,quickLog,acquire,updatePage,choose,onCheck}: DeskProps & {onCheck?:(q:string)=>void}) {
   const queue = readingQueue(library);
   const active = queue.find(book => book.isbn === selected) ?? queue[0];
   const wish = library.books.filter(book => !book.owned && book.want).sort(byPriority)[0];
@@ -42,8 +67,9 @@ export function Desk({library,now,prefs,selected,open,scan,browse,log,shelf,quic
   const context = active ? active.status === "Reading" ? "Currently reading" : "Up next"
     : wish ? "First on your wishlist" : finished ? "Finished reading" : featured ? "Saved for later" : "Build your shelf";
   return <>
-    <div className="desk-grid">
-      <section className={"current-card panel " + (featured ? "has-book" : "first-book")}>
+    <HomeHero library={library} scan={scan} browse={browse} check={q=>onCheck?q&&onCheck(q):undefined}/>
+    <div className="desk-grid slim">
+      <section className={"current-card panel slim " + (featured ? "has-book" : "first-book")}>
         <div className="current-figure">{featured
           ? <button className="spot-cover open-cover" aria-label="Book details" onClick={() => open(featured)}><Cover book={featured}/></button>
           : <ScanGlyph/>}</div>

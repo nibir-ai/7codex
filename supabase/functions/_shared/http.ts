@@ -1,8 +1,21 @@
 import { Dict, digest, record, ServiceError, str, uuid } from "./core.ts";
 
 const url = () => (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, "");
-const publicKey = () => Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-const serviceKey = () => Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const publicKey = () =>
+  Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") ?? "";
+function serviceKey(): string {
+  const direct = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (direct) return direct;
+  // Newer runtime: secret keys arrive as SUPABASE_SECRET_KEYS (JSON map).
+  try {
+    const raw = Deno.env.get("SUPABASE_SECRET_KEYS");
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      for (const v of Object.values(parsed)) if (typeof v === "string") return v;
+    }
+  } catch { /* fall through */ }
+  return "";
+}
 
 const cors = {"Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods":"POST, OPTIONS"};
 export function response(
@@ -154,24 +167,18 @@ export async function reserve(
 ) {
   const commercial = category === "commercial";
   const lookup = category === "lookup";
-  const allowed = await rpc("margin_reserve", {
-    owner_key: owner,
-    category,
-    day_cap: commercial
-      ? configuredCap("MARGIN_COMMERCIAL_DAY", 10, 2000)
-      : lookup
-      ? 20
-      : 1000,
-    month_cap: commercial
-      ? configuredCap("MARGIN_COMMERCIAL_MONTH", 100, 50000)
-      : lookup
-      ? 10000
-      : 15000,
-    owner_cap: commercial
-      ? configuredCap("MARGIN_COMMERCIAL_OWNER_DAY", 8, 500)
-      : lookup
-      ? 4
-      : 12,
+  const allowed = await rpc("codex_reserve", {
+    p_owner_key: owner,
+    p_category: category,
+    p_day_cap: commercial
+      ? configuredCap("CODEX_COMMERCIAL_DAY", 10, 2000)
+      : configuredCap(lookup ? "CODEX_LOOKUP_DAY" : "CODEX_SEARCH_DAY", 5000, 100000),
+    p_month_cap: commercial
+      ? configuredCap("CODEX_COMMERCIAL_MONTH", 100, 50000)
+      : configuredCap(lookup ? "CODEX_LOOKUP_MONTH" : "CODEX_SEARCH_MONTH", 10000, 1000000),
+    p_owner_cap: commercial
+      ? configuredCap("CODEX_COMMERCIAL_OWNER_DAY", 8, 500)
+      : configuredCap(lookup ? "CODEX_LOOKUP_OWNER_DAY" : "CODEX_SEARCH_OWNER_DAY", 200, 10000),
   });
   if (allowed !== true) throw new ServiceError(429, "RATE_LIMITED");
 }
@@ -181,6 +188,6 @@ export async function lookupClient(req: Request): Promise<string> {
     str(req.headers.get("x-forwarded-for")).split(",").at(-1)?.trim() ||
     "shared";
   // The shared caps apply even when forwarded identity is missing or untrusted.
-  const salt = Deno.env.get("MARGIN_RATE_SALT") ?? serviceKey();
+  const salt = Deno.env.get("CODEX_RATE_SALT") ?? serviceKey();
   return (await digest(salt + ":" + forwarded)).slice(0, 32);
 }

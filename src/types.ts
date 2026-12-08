@@ -19,6 +19,17 @@ export interface Entry extends Book {
   want: boolean;
   priority: number;
   added: number;
+  /** 0.5–5 in half steps; undefined = unrated. */
+  rating?: number;
+  tags?: string[];
+  location?: string;
+  /** Lending: who currently holds a book borrowed from someone else... */
+  borrowedFrom?: string;
+  borrowedAt?: number;
+  /** ...or who an owned book is lent to, with an optional return date (epoch ms). */
+  lentTo?: string;
+  lentAt?: number;
+  dueBackAt?: number;
 }
 export interface Note {
   id: string;
@@ -30,11 +41,24 @@ export interface Note {
   page?: number;
 }
 export type Accent = "iris" | "citrus" | "coral" | "mint";
-export interface Preferences { goal: number; accent: Accent; motion: boolean; haptics: boolean }
-export const defaults: Preferences = { goal: 3, accent: "iris", motion: true, haptics: true };
+/** Local taste seed collected during onboarding. Stored only inside the
+ *  library (device blob / synced preference rows); every recommendation is
+ *  computed on-device — the server never sees taste data or computes matches. */
+export interface TasteProfile {
+  genres: string[];
+  pace: "slow" | "mixed" | "fast";
+  mood: "comfort" | "challenge" | "adventure" | "knowledge";
+  authors: string[];
+  avoid: string[];
+  completedAt: number;
+}
+export interface Preferences { goal: number; accent: Accent; motion: boolean; haptics: boolean; market: string }
+export const defaults: Preferences = { goal: 3, accent: "iris", motion: true, haptics: true, market: "IN" };
 export interface Library {
   preferences?: Preferences;
   readerName?: string;
+  /** Onboarding taste seed; local-only intelligence input (see TasteProfile). */
+  taste?: TasteProfile;
   books: Entry[];
   notes: Note[];
   activity: Record<string, string[]>;

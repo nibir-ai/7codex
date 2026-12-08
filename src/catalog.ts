@@ -107,7 +107,7 @@ async function json(url: string, signal: AbortSignal, timeoutMs = 5500) {
   }
 }
 type EditionMetadata = {isbn?: string; title?: string; author?: string; summary?: string; cover?: string; source?: string; genre?: string; pageCount?: number};
-export async function searchEditions(query: string, signal: AbortSignal): Promise<Book[]> {
+export async function searchEditions(query: string, signal: AbortSignal, market = "IN"): Promise<Book[]> {
   const timer = AbortSignal.timeout(11500), request=new AbortController();
   const stop=()=>request.abort();
   if(signal.aborted)throw new DOMException("Canceled","AbortError");
@@ -115,7 +115,7 @@ export async function searchEditions(query: string, signal: AbortSignal): Promis
   try {
     const response=await fetch(projectUrl+"/functions/v1/book-lookup",{
       method:"POST",headers:{apikey:publicKey,"Content-Type":"application/json"},
-      credentials:"omit",body:JSON.stringify({action:"search",query}),signal:request.signal,
+      credentials:"omit",body:JSON.stringify({action:"search",query,market}),signal:request.signal,
     });
     if(response.status===429)throw Error("Catalog search has reached its quota. Your library is still searchable.");
     if(!response.ok)throw Error("The online catalog couldn’t be reached. Try again or enter an ISBN.");
@@ -135,6 +135,7 @@ export async function lookup(
   isbn: string,
   signal: AbortSignal,
   refreshSummary = false,
+  market = "IN",
 ): Promise<Book | null> {
   const local =
     catalog.find((b) => b.isbn === isbn) || (await cachedBook(isbn));
@@ -148,7 +149,7 @@ export async function lookup(
     timeout.addEventListener("abort",stop,{once:true}); signal.addEventListener("abort",stop,{once:true});
     try {
       if(signal.aborted)throw new DOMException("Canceled","AbortError");
-      const r=await fetch(projectUrl+"/functions/v1/book-lookup",{method:"POST",headers:{apikey:publicKey,"Content-Type":"application/json"},body:JSON.stringify({isbn,market:"IN"}),signal:controller.signal});
+      const r=await fetch(projectUrl+"/functions/v1/book-lookup",{method:"POST",headers:{apikey:publicKey,"Content-Type":"application/json"},body:JSON.stringify({isbn,market}),signal:controller.signal});
       if(r.ok){ const b=await r.json();
         if(b.editionStatus==="CONFLICT")return null;
         if(b.isbn===isbn && b.title && b.editionStatus==="CONFIRMED"){

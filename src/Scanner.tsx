@@ -1,66 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import {ScanBarcode, Camera, ImagePlus, Keyboard, LoaderCircle, RefreshCw} from "lucide-react";
-import { isbn, scanLine } from "./core";
+import { isbn } from "./core";
+import { decodeFrame, decodeAsync } from "./decode";
 import { lookup } from "./catalog";
+import { queueIsbn, cacheMeta, duplicateCheck, duplicateMessage } from "./scanQueue";
 import { haptic, message, type Book } from "./types";
 import { androidReader, ReaderDevice } from "./native";
 import { continuousFocus, focusAt } from "./cameraFocus";
-export function decodeFrame(
-  source: CanvasImageSource,
-  width: number,
-  height: number,
-  photo = false,
-) {
-  const canvas = document.createElement("canvas"),
-    ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  const scale = Math.min(1, (photo ? 1800 : 1000) / Math.max(width, height)),
-    w = Math.round(width * scale),
-    h = Math.round(height * scale);
-  if (!w || !h) return "";
-  for (const angle of photo ? [0, Math.PI / 6, -Math.PI / 6] : [0]) {
-    const cw = Math.ceil(w * Math.cos(angle) + h * Math.abs(Math.sin(angle))),
-      ch = Math.ceil(h * Math.cos(angle) + w * Math.abs(Math.sin(angle)));
-    canvas.width = cw;
-    canvas.height = ch;
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, cw, ch);
-    ctx.translate(cw / 2, ch / 2);
-    ctx.rotate(angle);
-    ctx.drawImage(source, -w / 2, -h / 2, w, h);
-    const { data } = ctx.getImageData(0, 0, cw, ch);
-    const sampleCount = photo ? 55 : 15;
-    for (const vertical of [false, true]) {
-      const length = vertical ? ch : cw,
-        span = vertical ? cw : ch,
-        line = new Uint8Array(length);
-      for (let i = 0; i < sampleCount; i++) {
-        const row = Math.min(
-          span - 1,
-          Math.floor(
-            (0.5 + ((i % 2 ? 1 : -1) * Math.ceil(i / 2)) / sampleCount) * span,
-          ),
-        );
-        for (let j = 0; j < length; j++) {
-          const k = 4 * (vertical ? j * cw + row : row * cw + j);
-          line[j] = (data[k] * 77 + data[k + 1] * 150 + data[k + 2] * 29) >> 8;
-        }
-        const result = scanLine(line);
-        if (result) return result;
-      }
-    }
-  }
-  return "";
-}
+export { decodeFrame };
 export function Scanner({
   onBook,
   books,
   onClose,
   initialIsbn,
+  onForce,
 }: {
   onBook: (book: Book) => void;
   books: Book[];
   onClose: () => void;
   initialIsbn?: string;
+  onForce?: (book: Book) => void;
 }) {
   const video = useRef<HTMLVideoElement>(null),
     upload = useRef<HTMLInputElement>(null),
@@ -69,6 +28,7 @@ export function Scanner({
     [isbnText, setText] = useState(initialIsbn ?? ""),
     [info, setInfo] = useState(""),
     [busy, setBusy] = useState(false);
+  const [pendingBook, setPendingBook] = useState<Book | null>(null);
   const [camera, setCamera] = useState(0),
     [live, setLive] = useState(false),
     [missing, setMissing] = useState(""),
@@ -108,19 +68,31 @@ export function Scanner({
     const controller = new AbortController();
     request.current = controller;
     try {
-      const book =
-        books.find((b) => b.isbn === id) ||
-        (await lookup(id, controller.signal));
+      const existing = books.find((b) => b.isbn === id);
+      if (existing) { onBook(existing); return; }
+      const book = await lookup(id, controller.signal);
       if (controller.signal.aborted) return;
       if (book) {
+        cacheMeta(id, { title: book.title, author: book.author });
+        const dup = duplicateCheck(book, books);
+        if (dup && dup.kind !== "clear" && !onForce) {
+          setPendingBook(book);
+          setInfo(duplicateMessage(dup));
+          setText(id);
+          setBusy(false);
+          resolving.current = false;
+          return;
+        }
         onBook(book);
       } else {
+        queueIsbn(id);
         setMissing(id);
         setInfo(
           "No catalog details were available. You can enter this edition below.",
         );
       }
     } catch (e) {
+      queueIsbn(id);
       if (!controller.signal.aborted) setInfo(message(e));
     } finally {
       resolving.current = false;
@@ -208,7 +180,7 @@ export function Scanner({
       const pic = new Image();
       pic.src = url;
       await pic.decode();
-      const code = decodeFrame(pic, pic.width, pic.height, true);
+      const code = await decodeAsync(pic, pic.width, pic.height, true);
       if (code) await resolve(code, true);
       else
         setInfo(
@@ -230,6 +202,11 @@ export function Scanner({
       </div>
       <h2 id="dialog-title">Scan a book</h2>
       <p className="lead">Find an edition by the ISBN on its back cover.</p>
+      {pendingBook && info && (
+        <p className="notice" role="status">{info}{" "}
+          <button className="quiet" onClick={() => { setPendingBook(null); onBook(pendingBook); }}>Open anyway</button>
+        </p>
+      )}
       {missing ? (
         <form
           onSubmit={(e) => {
@@ -375,7 +352,7 @@ export function Scanner({
               <LoaderCircle className="spin" /> Looking up {isbnText}…
             </p>
           )}
-          {info && (
+          {info && !pendingBook && (
             <p className="notice" role="status">
               {info}
             </p>

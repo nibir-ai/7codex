@@ -1,15 +1,20 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import type {User} from '@supabase/supabase-js'
 import {cloud,listenForLinks,recoveryRedirect} from './supabase'
-import {cloudAccount,stageLibrary,syncLibrary,type CloudAccount,type Cache} from './cloudLibrary'
-import {restore,save,signOut,getCloudCache,type Session} from './storage'
-import {defaults,message,type Library,type Preferences} from './types'
+import {cloudAccount,stageLibrary,syncLibrary,type CloudAccount,type Cache,type ConflictInfo} from './cloudLibrary'
+import {restore,save,signOut,getCloudCache,ensureCacheKey,wipeCacheKey,type Session} from './storage'
+import {defaults,message,type Library,type Preferences,type TasteProfile} from './types'
 
 export type Account=Session|CloudAccount
 export const onlineAccount=(a:Account):a is CloudAccount=>'cloudId' in a
+export type {ConflictInfo}
 export function draftPrefs():Preferences{
  try{return {...defaults,...JSON.parse(localStorage.getItem('7codex.setup')||'{}')}}
  catch{return {...defaults}}
+}
+export function draftTaste():TasteProfile|undefined{
+ try{const raw=localStorage.getItem('7codex.tasteDraft');if(!raw)return undefined;const t=JSON.parse(raw) as TasteProfile;return t&&typeof t==='object'?t:undefined}
+ catch{return undefined}
 }
 export const onboardingDone=()=>localStorage.getItem('7codex.intro')==='done'
 
@@ -33,14 +38,14 @@ export function useReader(){
      const seq=++generation.current;user.current=u;E('');S(false)
      try {
        let a:Account|null
-       if(u){
+       if(u){await ensureCacheKey();
          a=await cloudAccount(u)
          if(!onboardingDone()&&localStorage.getItem('7codex.setup')){
            // Pull the account's saved preferences before applying a new reader's choices.
            try {await syncLibrary(u.id);a=await cloudAccount(u)}catch{ /* A new offline session keeps its pending preferences. */ }
            if(alive && seq===generation.current && localStorage.getItem('7codex.applySetup')==='yes'){
              const existing=(await getCloudCache<Cache>(u.id))?.items||{}
-             if(!Object.keys(existing).length){await stageLibrary(a,{...a.library,readerName:a.name,preferences:draftPrefs()});a=await cloudAccount(u)}
+             if(!Object.keys(existing).length){const dt=draftTaste();await stageLibrary(a,{...a.library,readerName:a.name,preferences:draftPrefs(),...(dt&&!a.library.taste?{taste:dt}:{})});a=await cloudAccount(u)}
            }
          }
        }else a=await restore()
@@ -73,12 +78,13 @@ export function useReader(){
    }catch(e){if(!onlineAccount(a))set(await restore());else if(user.current)set(await cloudAccount(user.current));throw e}
    finally{writing.current=false}
  }
- async function deviceDone(s:Session){s=await save(s,{...s.library,preferences:s.library.preferences||draftPrefs()});localStorage.setItem('7codex.intro','done');localStorage.removeItem('7codex.applySetup');set(s)}
+ async function deviceDone(s:Session){const dt=draftTaste();s=await save(s,{...s.library,preferences:s.library.preferences||draftPrefs(),...(dt&&!s.library.taste?{taste:dt}:{})});localStorage.setItem('7codex.intro','done');localStorage.removeItem('7codex.applySetup');localStorage.removeItem('7codex.tasteDraft');set(s)}
+async function saveTasteDraft(t:TasteProfile){localStorage.setItem('7codex.tasteDraft',JSON.stringify(t));const a=live.current;if(a&&onlineAccount(a)&&user.current){await stageLibrary(a,{...a.library,taste:t});set(await cloudAccount(user.current));queue()}else if(a){set(await save(a as Session,{...a.library,taste:t}))}}
  async function logout(){
    const a=live.current
    if(a&&onlineAccount(a)){const {error}=await cloud.auth.signOut({scope:'local'});if(error)throw error}
-   generation.current++;user.current=null;signOut();set(null);E('');S(false)
+   generation.current++;user.current=null;signOut();wipeCacheKey();set(null);E('');S(false)
  }
- return {account,ready,failure,clearFailure:()=>F(''),syncError,syncing,refresh,change,deviceDone,logout,setAccount:set,recovery}
+ return {account,ready,failure,clearFailure:()=>F(''),syncError,syncing,refresh,change,deviceDone,saveTasteDraft,logout,setAccount:set,recovery}
 }
 

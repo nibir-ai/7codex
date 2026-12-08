@@ -13,7 +13,7 @@ serve(async (request, body) => {
   }
   const { owner, session } = await authenticate(request);
   if (
-    await rpc("margin_delete_begin", {
+    await rpc("codex_delete_begin", {
       owner_id: owner,
       session_uuid: session,
     }) !== true

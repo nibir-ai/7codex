@@ -19,7 +19,8 @@ export function noteSearch(query: string) {
 }
 
 export function matchesBook(book: Book, terms: string[], extra = "") {
-  const haystack = words([book.title, book.author, extra].join(" "));
+  const e = book as Partial<Entry>;
+  const haystack = words([book.title, book.author, extra, (e.tags ?? []).join(" "), e.location ?? "", e.lentTo ?? "", e.borrowedFrom ?? ""].join(" "));
   return terms.every(term => haystack.includes(term) || (term.length >= 4 && book.isbn.includes(term)));
 }
 
@@ -29,9 +30,14 @@ export function titleRelevance(book:Book,query:string) {
 }
 
 export function shelfLabel(book: Entry) {
-  if (book.owned) return book.status + (book.currentPage && book.status === "Reading" ? " · Page " + book.currentPage : "");
-  const shelf = book.want ? "Wishlist · " + book.priority + "/5" : "Unowned";
-  return shelf + (book.status !== "Unread" ? " · " + book.status : "");
+  const bits: string[] = [];
+  if (book.owned) bits.push(book.status + (book.currentPage && book.status === "Reading" ? " · Page " + book.currentPage : ""));
+  else bits.push(book.want ? "Wishlist · " + book.priority + "/5" : "Unowned");
+  if (book.status !== "Unread" && !book.owned) bits.push(book.status);
+  if (book.lentTo) bits.push("Lent to " + book.lentTo);
+  else if (book.borrowedFrom) bits.push("Borrowed");
+  if (book.rating) bits.push("★ " + book.rating);
+  return bits.join(" · ");
 }
 
 export function readingQueue(library: Library) {

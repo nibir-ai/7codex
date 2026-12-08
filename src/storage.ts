@@ -6,6 +6,7 @@ type Profile = {
   salt: Uint8Array<ArrayBuffer>;
   rev: number;
   vault: Cipher;
+  iterations?: number;
 };
 export type Session = {
   email: string;
@@ -13,6 +14,9 @@ export type Session = {
   key: CryptoKey;
   rev: number;
   library: Library;
+  conflicts?: string[];
+  conflictDetails?: unknown[];
+  pending?: number;
 };
 const sessionName = "7codex.session";
 const db = new Promise<IDBDatabase>((ok, fail) => {
@@ -53,7 +57,8 @@ export const generalCatalog = () => read<{id:string;books:Book[];updated:number}
 export const saveGeneralCatalog = (books:Book[]) => write("discovery",s=>s.put({id:"general",books,updated:Date.now()}));
 export const cachedBook = (id: string) => read<Book>("catalog", id);
 export const cacheBook = (book: Book) => write("catalog", (s) => s.put(book));
-async function passwordKey(password: string, salt: Uint8Array<ArrayBuffer>) {
+const PBKDF2_ITERATIONS = 600000;
+async function passwordKey(password: string, salt: Uint8Array<ArrayBuffer>, iterations = PBKDF2_ITERATIONS) {
   const material = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(password),
@@ -62,27 +67,27 @@ async function passwordKey(password: string, salt: Uint8Array<ArrayBuffer>) {
     ["deriveKey"],
   );
   return crypto.subtle.deriveKey(
-    { name: "PBKDF2", hash: "SHA-256", iterations: 600000, salt },
+    { name: "PBKDF2", hash: "SHA-256", iterations, salt },
     material,
     { name: "AES-GCM", length: 256 },
     true,
     ["encrypt", "decrypt"],
   );
 }
-async function seal(key: CryptoKey, library: Library): Promise<Cipher> {
+async function seal(key: CryptoKey, library: Library, aad?: string): Promise<Cipher> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   return {
     iv,
     data: await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv },
+      { name: "AES-GCM", iv, ...(aad ? { additionalData: new TextEncoder().encode(aad) } : {}) },
       key,
       new TextEncoder().encode(JSON.stringify(library)),
     ),
   };
 }
-async function unlock(profile: Profile, key: CryptoKey): Promise<Session> {
+async function unlock(profile: Profile, key: CryptoKey, aad?: string): Promise<Session> {
   const bytes = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: profile.vault.iv },
+    { name: "AES-GCM", iv: profile.vault.iv, ...(aad ? { additionalData: new TextEncoder().encode(aad) } : {}) },
     key,
     profile.vault.data,
   );
@@ -102,6 +107,7 @@ async function remember(session: Session) {
   );
   return session;
 }
+const vaultAad = (email: string, rev: number) => `7codex-vault:${email}:${rev}`;
 export async function signUp(name: string, email: string, password: string) {
   email = email.trim().toLowerCase();
   if (!name.trim() || password.length < 8)
@@ -116,16 +122,28 @@ export async function signUp(name: string, email: string, password: string) {
     name: name.trim(),
     salt,
     rev: 0,
-    vault: await seal(key, library),
+    iterations: PBKDF2_ITERATIONS,
+    vault: await seal(key, library, vaultAad(email, 0)),
   };
   await write("profiles", (s) => s.add(profile));
   return remember({ email, name: profile.name, key, rev: 0, library });
+}
+async function openProfile(p: Profile, password: string): Promise<Session> {
+  const iterations = p.iterations ?? PBKDF2_ITERATIONS;
+  const key = await passwordKey(password, p.salt, iterations);
+  try {
+    return await unlock(p, key, vaultAad(p.email, p.rev));
+  } catch {
+    // Pre-AAD vaults (written before the rev binding) decrypt without AAD;
+    // the next save() re-seals with AAD.
+    return await unlock(p, key);
+  }
 }
 export async function signIn(email: string, password: string) {
   const p = await read<Profile>("profiles", email.trim().toLowerCase());
   if (!p) throw new Error("Check your email and password for this device.");
   try {
-    return await remember(await unlock(p, await passwordKey(password, p.salt)));
+    return await remember(await openProfile(p, password));
   } catch {
     throw new Error("Check your email and password for this device.");
   }
@@ -139,17 +157,20 @@ export async function restore(): Promise<Session | null> {
   try {
     const [email, encoded] = JSON.parse(stored),
       p = await read<Profile>("profiles", email);
-    if (p)
-      return await unlock(
-        p,
-        await crypto.subtle.importKey(
-          "raw",
-          Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)),
-          "AES-GCM",
-          true,
-          ["encrypt", "decrypt"],
-        ),
+    if (p) {
+      const key = await crypto.subtle.importKey(
+        "raw",
+        Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)),
+        "AES-GCM",
+        true,
+        ["encrypt", "decrypt"],
       );
+      try {
+        return await unlock(p, key, vaultAad(p.email, p.rev));
+      } catch {
+        return await unlock(p, key);
+      }
+    }
   } catch {
     /* An expired session can be unlocked again with the password. */
   }
@@ -157,7 +178,7 @@ export async function restore(): Promise<Session | null> {
   return null;
 }
 export async function save(session: Session, library: Library) {
-  const vault = await seal(session.key, library);
+  const vault = await seal(session.key, library, vaultAad(session.email, session.rev + 1));
   await write("profiles", (s) => {
     const req = s.get(session.email);
     req.onsuccess = () => {
@@ -172,15 +193,88 @@ export async function save(session: Session, library: Library) {
   return { ...session, name: library.readerName || session.name, library, rev: session.rev + 1 };
 }
 
-export const getCloudCache=<T>(id:string)=>read<T>('cloud',id)
-export async function changeCloudCache<T>(id:string,update:(prior:T|undefined)=>T):Promise<void>{
-  const handle=await db
-  return new Promise((resolve,reject)=>{
-    const tx=handle.transaction('cloud','readwrite'),store=tx.objectStore('cloud'),request=store.get(id)
-    let issue:unknown
-    request.onsuccess=()=>{try{store.put(update(request.result))}catch(e){issue=e;tx.abort()}}
-    tx.oncomplete=()=>resolve();tx.onabort=()=>reject(issue||tx.error||Error('Could not save the library on this device.'))
-  })
+// --- Encrypted cloud sync cache -------------------------------------------------
+// The IndexedDB `cloud` store holds the synced library (notes + page photos).
+// It is sealed with a random per-device key kept only in sessionStorage, so the
+// persisted cache is ciphertext at rest; signing out wipes the session key and
+// the cached copy becomes unreadable. Plaintext rows from older builds are
+// migrated lazily on first read.
+const cacheKeyName = "7codex.cachekey";
+type Sealed = { sealed: true; iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer };
+const isSealed = (v: unknown): v is Sealed =>
+  !!v && typeof v === "object" && "sealed" in (v as Record<string, unknown>) && (v as Record<string, unknown>).sealed === true;
+
+async function cacheKey(): Promise<CryptoKey | null> {
+  const stored = sessionStorage.getItem(cacheKeyName);
+  if (!stored) return null;
+  try {
+    return await crypto.subtle.importKey("raw", Uint8Array.from(atob(stored), (c) => c.charCodeAt(0)), "AES-GCM", false, ["encrypt", "decrypt"]);
+  } catch { return null; }
+}
+async function sealCache(value: unknown): Promise<unknown> {
+  const key = await cacheKey();
+  if (!key) return value;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(value)));
+  return { sealed: true, iv, data } as Sealed;
+}
+async function openCache<T>(row: unknown): Promise<T | undefined> {
+  if (row === undefined) return undefined;
+  if (!isSealed(row)) return row as T;
+  const key = await cacheKey();
+  if (!key) return undefined;
+  try {
+    const bytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: row.iv }, key, row.data);
+    return JSON.parse(new TextDecoder().decode(bytes)) as T;
+  } catch { return undefined; }
+}
+export async function getCloudCache<T>(id: string): Promise<T | undefined> {
+  // Deliberately lock-free read (raw store read only): changeCloudCache calls
+  // this inside its per-id lock, so routing the legacy-row migration through
+  // changeCloudCache here would self-deadlock. Sealed rows store an explicit
+  // `id` because the `cloud` store is keyPath:"id".
+  const row = await read<unknown>('cloud', id);
+  const opened = row && typeof row === "object" && typeof (row as { id?: unknown }).id === "string" && "items" in (row as object)
+    ? (row as T)
+    : await openCache<T>(row);
+  if (row === undefined || (row && typeof row === "object" && "sealed" in (row as Record<string, unknown>))) return opened;
+  // Legacy plaintext row: re-seal it now that we have read it.
+  if (opened !== undefined && (await cacheKey())) {
+    try {
+      const sealed = await sealCache(opened);
+      await write('cloud', (s) => s.put({ ...(sealed as object), id }));
+    } catch { /* best effort: plaintext row is re-sealed on the next write */ }
+  }
+  return opened;
+}
+export function wipeCacheKey() {
+  sessionStorage.removeItem(cacheKeyName);
+}
+export async function unlockCacheKey(key: CryptoKey) {
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", key));
+  sessionStorage.setItem(cacheKeyName, btoa(String.fromCharCode(...raw)));
+}
+/** Create (or keep) the per-session cache key. Without one, the cloud cache
+ *  cannot be sealed; callers should treat a missing key as locked. */
+export async function ensureCacheKey(): Promise<void> {
+  if (sessionStorage.getItem(cacheKeyName)) return;
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+  await unlockCacheKey(key);
+}
+const cacheLocks = new Map<string, Promise<unknown>>();
+export async function changeCloudCache<T>(id: string, update: (prior: T | undefined) => T): Promise<void> {
+  const prior = cacheLocks.get(id) ?? Promise.resolve();
+  const run = prior.then(async () => {
+    const row = await read<unknown>('cloud', id);
+    const current = row && typeof row === "object" && "items" in (row as object) && !("sealed" in (row as Record<string, unknown>))
+      ? (row as T)
+      : await openCache<T>(row);
+    const next = update(current);
+    const sealed = await sealCache(next);
+    await write('cloud', (s) => s.put({ ...(sealed as object), id }));
+  });
+  cacheLocks.set(id, run.catch(() => {}));
+  return run;
 }
 export const clearCloudCache=(id:string)=>write('cloud',s=>s.delete(id))
 export async function hasDeviceReader(){
@@ -190,14 +284,14 @@ export async function hasDeviceReader(){
 export async function readDeviceLibrary(email:string,password:string){
  const p=await read<Profile>('profiles',email.trim().toLowerCase())
  if(!p)throw Error('Check the email and password of the library on this device.')
- try{return await unlock(p,await passwordKey(password,p.salt))}
+ try{return await openProfile(p,password)}
  catch{throw Error('Check the email and password of the library on this device.')}
 }
 export async function changeDevicePassword(s:Session,current:string,next:string){
  if(next.length<8)throw Error('Use a password of at least 8 characters.')
  const verified=await readDeviceLibrary(s.email,current)
- const salt=crypto.getRandomValues(new Uint8Array(16)),key=await passwordKey(next,salt),vault=await seal(key,verified.library)
- await write('profiles',store=>{const r=store.get(s.email);r.onsuccess=()=>{const p:Profile=r.result;if(!p||p.rev!==verified.rev){store.transaction.abort();return}store.put({...p,salt,vault,rev:p.rev+1})}})
+ const salt=crypto.getRandomValues(new Uint8Array(16)),key=await passwordKey(next,salt),vault=await seal(key,verified.library,vaultAad(s.email,verified.rev+1))
+ await write('profiles',store=>{const r=store.get(s.email);r.onsuccess=()=>{const p:Profile=r.result;if(!p||p.rev!==verified.rev){store.transaction.abort();return}store.put({...p,salt,iterations:PBKDF2_ITERATIONS,vault,rev:p.rev+1})}})
  return remember({...verified,key,rev:verified.rev+1})
 }
 export async function forgetDeviceAccount(s:Session,password:string){

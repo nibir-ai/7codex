@@ -6,7 +6,12 @@ import "./theme.css";
 import "./surfaces.css";
 import "./shelf.css";
 import {App} from "./App";
+import {BootLoader} from "./Boot";
 import {loadCore} from "./core";
 const root=createRoot(document.getElementById("root")!);
-loadCore().then(()=>root.render(<App/>)).catch(()=>root.render(<main className="boot-error"><h1>Reading engine unavailable</h1><p>Reload to open your library.</p><button className="primary" onClick={()=>location.reload()}>Reload</button></main>));
+// Render immediately with the animated loader; the WASM engine loads in the
+// background (scan/streak degrade gracefully until it is ready).
+root.render(<BootLoader/>);
+void loadCore().catch(()=>{ /* engine retries on next scan/streak call */ });
+requestAnimationFrame(()=>root.render(<App/>));
 if(import.meta.env.PROD&&!Capacitor.isNativePlatform()&&"serviceWorker" in navigator)void navigator.serviceWorker.register("/sw.js").catch(()=>{});

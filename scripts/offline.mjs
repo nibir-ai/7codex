@@ -7,7 +7,7 @@ function walk(d) {
   );
 }
 const files = walk("dist")
-  .filter((f) => !f.endsWith("sw.js"))
+  .filter((f) => !f.endsWith("sw.js") && !f.endsWith("reading-room.webp"))
   .sort();
 const hash = createHash("sha256");
 for (const f of files) hash.update(f).update(readFileSync(f));
